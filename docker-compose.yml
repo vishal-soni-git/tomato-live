@@ -80,6 +80,10 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EVAL_ENABLED: ${EVAL_ENABLED:-false}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET missing in .env}
+      DISPATCH_RADIUS_KM: ${DISPATCH_RADIUS_KM:-8}
     depends_on:
       mysql:
         condition: service_healthy

@@ -1,36 +1,38 @@
 spring:
   application:
     name: tomato-live
-
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:tomato_live}
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:tomato_live}?createDatabaseIfNotExist=true
     username: ${MYSQL_USER:root}
-    password: ${MYSQL_PASSWORD:2580}
+    password: ${MYSQL_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
-
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: update
-    show-sql: true
-    properties:
-      hibernate:
-        format_sql: true
-
+  sql:
+    init:
+      mode: always
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6380}
-
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: tomato-dispatch-v1
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
-    consumer:
-      group-id: tomato-live-group
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
-
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  jackson:
+    default-property-inclusion: non_null
 server:
   port: 8080
+tomato:
+  eval-enabled: ${EVAL_ENABLED:false}
+  webhook-secret: ${WEBHOOK_SECRET:whsec_aiopen_r2_test}
+  jwt-secret: ${JWT_SECRET:change-this-development-secret-please-32}
+  dispatch-radius-km: ${DISPATCH_RADIUS_KM:8}
+
+springdoc:
+  swagger-ui:
+    path: /docs
