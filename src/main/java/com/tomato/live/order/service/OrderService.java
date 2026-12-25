@@ -6,8 +6,10 @@ import com.tomato.live.idempotency.repository.IdempotencyKeyRepository;
 import com.tomato.live.order.dto.CreateOrderRequest;
 import com.tomato.live.order.dto.OrderResponse;
 import com.tomato.live.order.entity.LiveOrder;
+import com.tomato.live.order.entity.OrderEvent;
 import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.LiveOrderRepository;
+import com.tomato.live.order.repository.OrderEventRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,15 +23,18 @@ public class OrderService {
     private final LiveOrderRepository orderRepository;
     private final IdempotencyKeyRepository idempotencyRepository;
     private final ActorRepository actorRepository;
+    private final OrderEventRepository orderEventRepository;
 
     public OrderService(
             LiveOrderRepository orderRepository,
             IdempotencyKeyRepository idempotencyRepository,
-            ActorRepository actorRepository
+            ActorRepository actorRepository,
+            OrderEventRepository orderEventRepository
     ) {
         this.orderRepository = orderRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.actorRepository = actorRepository;
+        this.orderEventRepository = orderEventRepository;
     }
 
     @Transactional
@@ -103,7 +108,74 @@ public class OrderService {
 
         LiveOrder savedOrder = orderRepository.save(order);
 
+        orderEventRepository.save(
+                new OrderEvent(savedOrder.getId(), OrderStatus.PLACED.name())
+        );
+
         return new OrderResult(toResponse(savedOrder), true);
+    }
+
+    @Transactional
+    public OrderResponse updateOrderStatus(
+            String orderId,
+            String actorId,
+            OrderStatus newStatus
+    ) {
+        LiveOrder order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Order not found."
+                ));
+
+        var actor = actorRepository.findById(actorId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Actor not found."
+                ));
+
+        String role = actor.getRole().toUpperCase();
+        OrderStatus currentStatus = order.getStatus();
+
+        boolean allowed = switch (newStatus) {
+            case ACCEPTED -> role.equals("RESTAURANT")
+                    && order.getRestaurantId().equals(actorId)
+                    && currentStatus == OrderStatus.PLACED;
+
+            case READY -> role.equals("RESTAURANT")
+                    && order.getRestaurantId().equals(actorId)
+                    && currentStatus == OrderStatus.ACCEPTED;
+
+            case PICKED_UP -> role.equals("RIDER")
+                    && actorId.equals(order.getRiderId())
+                    && currentStatus == OrderStatus.READY;
+
+            case DELIVERED -> role.equals("RIDER")
+                    && actorId.equals(order.getRiderId())
+                    && currentStatus == OrderStatus.PICKED_UP;
+
+            case CANCELLED -> role.equals("CUSTOMER")
+                    && order.getCustomerId().equals(actorId)
+                    && currentStatus == OrderStatus.PLACED;
+
+            default -> false;
+        };
+
+        if (!allowed) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Invalid status transition or insufficient permission. Current status: "
+                            + currentStatus + ", requested status: " + newStatus
+            );
+        }
+
+        order.setStatus(newStatus);
+        LiveOrder savedOrder = orderRepository.save(order);
+
+        orderEventRepository.save(
+                new OrderEvent(orderId, newStatus.name())
+        );
+
+        return toResponse(savedOrder);
     }
 
     private OrderResponse toResponse(LiveOrder order) {
