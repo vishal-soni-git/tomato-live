@@ -19,4 +19,6 @@ public interface LiveOrderRepository extends JpaRepository<LiveOrder, String> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM LiveOrder o WHERE o.id = :orderId")
     Optional<LiveOrder> findByIdForUpdate(@Param("orderId") String orderId);
+
+    long countByRiderIdAndStatusIn(String riderId, List<com.tomato.live.order.enums.OrderStatus> statuses);
 }

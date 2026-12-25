@@ -1,6 +1,7 @@
 package com.tomato.live.order.service;
 
 import com.tomato.live.actor.repository.ActorRepository;
+import com.tomato.live.dispatch.event.OrderReadyEvent;
 import com.tomato.live.idempotency.entity.IdempotencyKey;
 import com.tomato.live.idempotency.repository.IdempotencyKeyRepository;
 import com.tomato.live.order.dto.CreateOrderRequest;
@@ -10,6 +11,7 @@ import com.tomato.live.order.entity.OrderEvent;
 import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.LiveOrderRepository;
 import com.tomato.live.order.repository.OrderEventRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,17 +26,19 @@ public class OrderService {
     private final IdempotencyKeyRepository idempotencyRepository;
     private final ActorRepository actorRepository;
     private final OrderEventRepository orderEventRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public OrderService(
             LiveOrderRepository orderRepository,
             IdempotencyKeyRepository idempotencyRepository,
             ActorRepository actorRepository,
-            OrderEventRepository orderEventRepository
+            OrderEventRepository orderEventRepository, ApplicationEventPublisher eventPublisher
     ) {
         this.orderRepository = orderRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.actorRepository = actorRepository;
         this.orderEventRepository = orderEventRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -183,6 +187,10 @@ public class OrderService {
         orderEventRepository.save(
                 new OrderEvent(orderId, newStatus.name())
         );
+
+        if (newStatus == OrderStatus.READY) {
+            eventPublisher.publishEvent(new OrderReadyEvent(orderId));
+        }
 
         return toResponse(savedOrder);
     }

@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -40,13 +41,8 @@ public class EvaluationController {
     public EvaluationResponse createActors(
             @Valid @RequestBody EvaluationRequest request
     ) {
-        if (request.riders() > 500 ||
-                request.restaurants() > 500 ||
-                request.customers() > 500) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Maximum 500 actors per category"
-            );
+        if (request.riders() > 500 || request.restaurants() > 500 || request.customers() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Maximum 500 actors per category");
         }
 
         List<Actor> actors = new ArrayList<>();
@@ -95,6 +91,7 @@ public class EvaluationController {
             Actor actor = new Actor();
             actor.setId(id);
             actor.setRole(role);
+            actor.setLastSeen(LocalDateTime.now());
             actor.setCapacity(role.equals("RIDER") ? capacity : 2);
 
             if (near != null) {
