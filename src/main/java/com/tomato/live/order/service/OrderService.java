@@ -137,9 +137,18 @@ public class OrderService {
         OrderStatus currentStatus = order.getStatus();
 
         boolean allowed = switch (newStatus) {
-            case ACCEPTED -> role.equals("RESTAURANT")
-                    && order.getRestaurantId().equals(actorId)
-                    && currentStatus == OrderStatus.PLACED;
+            case ACCEPTED -> {
+                if (!Boolean.TRUE.equals(order.getPaid())) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Order payment is pending."
+                    );
+                }
+
+                yield role.equals("RESTAURANT")
+                        && order.getRestaurantId().equals(actorId)
+                        && currentStatus == OrderStatus.PLACED;
+            }
 
             case READY -> role.equals("RESTAURANT")
                     && order.getRestaurantId().equals(actorId)

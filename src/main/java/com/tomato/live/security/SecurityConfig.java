@@ -19,10 +19,10 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http)
-            throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
         return http
+                .securityMatcher("/**")
                 .csrf(csrf -> csrf.disable())
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable())
@@ -44,14 +44,7 @@ public class SecurityConfig {
                         )
                 )
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/actuator/health",
-                                "/actuator/health/**",
-                                "/docs",
-                                "/docs/**",
-                                "/swagger-ui/**",
-                                "/v3/api-docs/**"
-                        ).permitAll()
+                        .requestMatchers("/error","/actuator/health","/actuator/health/**","/docs","/docs/**","/swagger-ui/**","/v3/api-docs/**","/api/webhooks/payment").permitAll()
                         .requestMatchers("/api/eval/**").permitAll()
                         .anyRequest().authenticated()
                 )
