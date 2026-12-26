@@ -8,6 +8,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/riders")
@@ -29,6 +30,32 @@ public class OfferController {
                 offerService.getPendingOffers(authentication.getName());
 
         return ResponseEntity.ok(offers);
+    }
+
+    @GetMapping("/{riderId}/offers")
+    public ResponseEntity<?> getRiderOffers(
+            @PathVariable String riderId,
+            Authentication authentication
+    ) {
+        if (authentication == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        if (!authentication.getName().equals(riderId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body("You can only view offers assigned to your account.");
+        }
+
+        List<Map<String, String>> offers = offerService
+                .getPendingOffers(riderId)
+                .stream()
+                .map(offer -> Map.of(
+                        "offer_id", offer.id(),
+                        "order_id", offer.orderId()
+                ))
+                .toList();
+
+        return ResponseEntity.ok(Map.of("offers", offers));
     }
 
     @PostMapping("/{riderId}/offers/{offerId}/accept")
