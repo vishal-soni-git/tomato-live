@@ -1,60 +1,262 @@
 # Tomato Live
 
-Spring Boot backend for order lifecycle, payment verification, asynchronous rider dispatch, and live tracking. MySQL is the source of truth, Redis GEO stores the latest rider position, and Kafka carries ready-order dispatch work. The HTTP request only persists state and publishes a work message; a Kafka consumer and recovery poller execute dispatch.
+A Spring Boot backend for food-order lifecycle management, asynchronous rider dispatch, payment verification, and live order tracking.
 
-## Run locally
+## Tech Stack
 
-```bash
-cp .env.example .env
-# set MYSQL_PASSWORD to a local development password
-# set EVAL_ENABLED=true only for the evaluation deployment
-# set JWT_SECRET to a random value of at least 32 characters
-# set WEBHOOK_SECRET=whsec_aiopen_r2_test for the evaluator
+- Java 17 and Spring Boot
+- MySQL for persistent storage
+- Redis GEO for nearby rider discovery and live locations
+- Apache Kafka for asynchronous dispatch
+- Server-Sent Events (SSE) for live tracking
+- Docker Compose for local infrastructure
 
-docker compose up --build
-```
+## Architecture
 
-OpenAPI UI: `http://localhost:8080/docs` (JSON: `/v3/api-docs`). The evaluation actor endpoint is disabled unless `EVAL_ENABLED=true`. Database schema is initialized from `schema.sql`.
+1. Customers create orders using an idempotency key.
+2. Payments are verified through signed webhooks.
+3. Restaurants accept orders and mark them READY.
+4. Kafka processes asynchronous rider-dispatch jobs.
+5. Redis GEO finds nearby riders.
+6. Riders receive time-limited offers.
+7. Expired offers are retried with other eligible riders.
+8. Customers receive live tracking updates through SSE.
 
-## Authentication and API
+## Requirements
 
-Protected endpoints require `Authorization: Bearer <JWT>`. Tokens are issued by the evaluation actor hook; a production identity provider should issue the same HS256 claims (`sub`, `role`, `exp`). Roles are `customer`, `restaurant`, `rider`, and `admin`.
+- Docker Engine
+- Docker Compose plugin
 
-- `POST /api/orders` — customer; requires `Idempotency-Key`; JSON `{ "restaurant_id": "...", "total": 18.50, "lat": 40.7, "lng": -74.0 }`.
-- `POST /api/orders/{id}/status` — restaurant moves orders from `PLACED` to `ACCEPTED` and then `READY`; the assigned rider moves orders from `READY` to `PICKED_UP` and then `DELIVERED`; the owning customer may cancel while the order is `PLACED`. Payment must succeed before acceptance.
-- `POST /api/riders/{id}/location` — rider ping `{ "lat": 40.7, "lng": -74.0 }`.
-- `GET /api/riders/offers` and `POST /api/riders/{riderId}/offers/{offerId}/accept` — authenticated rider offer queue and atomic acceptance. A rider can accept only their own offers.
-- `GET /api/orders/{id}` — order details; accessible only to the owning customer, associated restaurant, or assigned rider.
-- `GET /api/orders/{id}/track` — customer SSE stream. Events named `tracking` include order status, latest rider position, and ETA estimate.
-- `POST /api/support/ask` — authenticated customer order-tracking and delay assistance based on the requested order's actual status, tracking data, and event timeline. It reports likely workflow bottlenecks, not confirmed real-world causes.
-- `POST /api/webhooks/payment` — signed payment provider callback using the `X-Payment-Signature` header.
-- `POST /api/eval/actors` — evaluation-only fixture creation.
+## Run Locally
 
-Webhook signature format: send the hexadecimal HMAC-SHA256 of the raw request body in the `X-Payment-Signature` header. The webhook secret is configured through `WEBHOOK_SECRET`. Duplicate event IDs are handled idempotently; reusing an event ID with different payment data is rejected.
+Clone the repository:
 
-Example evaluation fixture:
+    git clone https://github.com/vishal-soni-git/tomato-live.git
+    cd tomato-live
 
-```json
-{"riders":100,"restaurants":1,"customers":200,"near":{"lat":40.7,"lng":-74.0},"rider_capacity":2}
-```
+Create environment configuration:
 
-## Dispatch and concurrency
+    cp .env.example .env
 
-Dispatch queries riders in Redis GEO by distance, filters riders whose last ping is older than 60 seconds, and offers to one candidate for 30 seconds. Offer acceptance locks the rider row, verifies the live offer, then conditionally claims an unassigned READY order and checks capacity in the same MySQL transaction. Other offers are invalidated after success. Expired offers are advanced by a scheduled worker. A periodic recovery scan handles READY orders if a Kafka publication is delayed or unavailable. MySQL unique keys protect idempotency and offer identity.
+Configure these variables in `.env`:
 
-## Configuration
+| Variable | Purpose |
+|---|---|
+| MYSQL_DATABASE | MySQL database name |
+| MYSQL_PASSWORD | MySQL root password |
+| EVAL_ENABLED | Enable evaluation actors |
+| WEBHOOK_SECRET | Payment webhook signing secret |
+| JWT_SECRET | Strong JWT signing secret (32+ characters) |
+| DISPATCH_RADIUS_KM | Rider search radius; default 8 km |
 
-See `.env.example`. Set `EVAL_ENABLED=true`, `WEBHOOK_SECRET=whsec_aiopen_r2_test`, and a unique `JWT_SECRET` on the evaluation deployment. `DISPATCH_RADIUS_KM` configures candidate radius. Never commit `.env` or production secrets.
+For evaluation, enable `EVAL_ENABLED=true` and configure the webhook secret supplied by the assignment.
 
-## GitHub submission
+Start all services:
 
-This project is maintained in the existing GitHub repository. Keep commits feature-oriented and push the completed project from this checkout:
+    docker compose up --build -d
 
-```bash
-git add README.md Dockerfile docker-compose.yml .env.example pom.xml src
-git commit -m "feat: implement Tomato Live dispatch backend"
-git remote add origin https://github.com/<your-user>/tomato-live.git
-git push -u origin main
-```
+Check services and application health:
 
-Then set repository visibility to Public in GitHub settings and submit that single repository URL. Keep `.env` out of Git.
+    docker compose ps
+    curl http://localhost:8080/actuator/health
+
+Stop services:
+
+    docker compose down
+
+Docker volumes are retained by this command.
+
+## API Documentation
+
+- Swagger UI: http://localhost:8080/docs
+- OpenAPI JSON: http://localhost:8080/v3/api-docs
+
+## Authentication
+
+Protected endpoints require:
+
+    Authorization: Bearer <JWT>
+
+Supported roles: CUSTOMER, RESTAURANT, RIDER, ADMIN.
+
+## API Reference
+
+### Create Evaluation Actors
+
+    POST /api/eval/actors
+
+Available when EVAL_ENABLED=true.
+
+Example:
+
+    {
+      "riders": 100,
+      "restaurants": 1,
+      "customers": 200,
+      "near": {"lat": 40.7, "lng": -74.0},
+      "rider_capacity": 2
+    }
+
+Returns actor IDs and authentication tokens.
+
+### Create Order
+
+    POST /api/orders
+
+Role: CUSTOMER
+
+Header:
+
+    Idempotency-Key: <unique-key>
+
+Request:
+
+    {
+      "restaurantId": "restaurant-actor-id",
+      "total": 149.50,
+      "lat": 40.7,
+      "lng": -74.0
+    }
+
+A new order returns HTTP 201. Repeated requests with the same idempotency key do not create duplicate orders.
+
+### Get Order
+
+    GET /api/orders/{orderId}
+
+Accessible to the owning customer, associated restaurant, or assigned rider.
+
+### Update Order Status
+
+    POST /api/orders/{orderId}/status
+
+Example:
+
+    {"status": "ACCEPTED"}
+
+Restaurant and rider actions are validated against order ownership and allowed state transitions. Payment must succeed before restaurant acceptance.
+
+### Update Rider Location
+
+    POST /api/riders/{riderId}/location
+
+Role: RIDER
+
+Request:
+
+    {"lat": 40.7, "lng": -74.0}
+
+Riders with location updates older than 60 seconds are considered offline for dispatch.
+
+### Get Rider Offers
+
+    GET /api/riders/{riderId}/offers
+
+Role: RIDER
+
+Response:
+
+    {
+      "offers": [
+        {
+          "offer_id": "offer-id",
+          "order_id": "order-id"
+        }
+      ]
+    }
+
+A rider can access only their own offers.
+
+### Accept Rider Offer
+
+    POST /api/riders/{riderId}/offers/{offerId}/accept
+
+Role: RIDER
+
+The backend checks offer expiry, order availability, rider identity, and capacity before assignment.
+
+### Live Order Tracking
+
+    GET /api/orders/{orderId}/track
+
+Role: CUSTOMER (order owner only)
+
+Returns a text/event-stream response. Updates are sent every five seconds using the `tracking-update` event. The stream ends when the order is delivered or cancelled.
+
+### Customer Support
+
+    POST /api/support/ask
+
+Role: CUSTOMER
+
+Provides deterministic, tool-based order assistance using order details, tracking information, and event history. It can explain order status and likely workflow bottlenecks; it does not verify external real-world causes of delays.
+
+## Payment Webhook
+
+    POST /api/payments/webhook
+
+Required header:
+
+    X-Signature: t=<unix_timestamp>,v1=<hex_hmac_sha256>
+
+Request body:
+
+    {
+      "id": "payment-event-id",
+      "type": "payment.succeeded",
+      "data": {
+        "order_id": "order-id",
+        "amount": 149.50
+      }
+    }
+
+The signature is HMAC-SHA256 of:
+
+    <timestamp>.<raw_request_body>
+
+The timestamp must be fresh (within five minutes). Duplicate event IDs are handled idempotently, and payment amount is validated.
+
+Legacy endpoint:
+
+    POST /api/webhooks/payment
+
+It uses the `X-Payment-Signature` header and legacy raw-body HMAC format.
+
+## Dispatch and Concurrency
+
+- Redis GEO is used to find nearby riders.
+- Default rider search radius is 8 km.
+- Riders without a location update in the last 60 seconds are excluded.
+- Rider offers expire after 30 seconds.
+- Expired offers can be retried with another eligible rider.
+- Rider capacity is checked during offer creation and acceptance.
+- Database row locking and transactions protect concurrent assignments.
+- Competing offers are invalidated after successful assignment.
+- Kafka handles asynchronous dispatch; a recovery scan helps process READY orders if dispatch publication is delayed.
+
+## Run Tests
+
+With Java 17, Maven, MySQL, Redis, and Kafka available:
+
+    mvn clean test
+
+The test suite includes application-context, payment signature, support-service, and dispatch concurrency tests.
+
+## Security Notes
+
+- Never commit `.env` or production secrets.
+- Use a strong, unique JWT secret.
+- Configure the payment webhook secret through `WEBHOOK_SECRET`.
+- Enable evaluation actors only when required.
+- Use HTTPS and secured infrastructure for public deployment.
+- The supplied Docker Compose Kafka configuration is intended for local development.
+
+## Project Status
+
+Implemented workflows include order creation, idempotency, payment verification, asynchronous dispatch, rider location updates, offer acceptance, SSE tracking, and deterministic support assistance.
+
+Local workflow and concurrency simulations have been performed. These are not a formal production benchmark and do not prove a specific daily throughput.
+
+## Repository
+
+https://github.com/vishal-soni-git/tomato-live
