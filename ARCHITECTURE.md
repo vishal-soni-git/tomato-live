@@ -59,6 +59,19 @@ The current implementation uses deterministic intent detection and order-stage c
 - Payment webhooks require a valid timestamped HMAC signature.
 - Secrets are supplied through environment variables.
 
+## 9. Local Infrastructure
+
+Docker Compose runs the application with MySQL, Redis, and Kafka.
+
+- Application: `http://localhost:8080`
+- Swagger UI: `http://localhost:8080/docs`
+- OpenAPI: `http://localhost:8080/v3/api-docs`
+- MySQL: `localhost:3306`
+- Redis: `localhost:6380`
+- Kafka: `localhost:9092`
+
+Use `.env.example` as the environment-variable reference. Keep actual credentials in `.env` and never commit secrets.
+
 ## 10. Testing and Performance Notes
 
 Run automated tests with `mvn clean test`.
