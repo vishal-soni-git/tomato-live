@@ -21,16 +21,16 @@ OpenAPI UI: `http://localhost:8080/docs` (JSON: `/v3/api-docs`). The evaluation 
 Protected endpoints require `Authorization: Bearer <JWT>`. Tokens are issued by the evaluation actor hook; a production identity provider should issue the same HS256 claims (`sub`, `role`, `exp`). Roles are `customer`, `restaurant`, `rider`, and `admin`.
 
 - `POST /api/orders` — customer; requires `Idempotency-Key`; JSON `{ "restaurant_id": "...", "total": 18.50, "lat": 40.7, "lng": -74.0 }`.
-- `POST /api/orders/{id}/status` — restaurant moves to `ACCEPTED` then `READY`; rider moves `PICKED_UP` then `DELIVERED`; admin may cancel before pickup. Payment must succeed before acceptance.
+- `POST /api/orders/{id}/status` — restaurant moves orders from `PLACED` to `ACCEPTED` and then `READY`; the assigned rider moves orders from `READY` to `PICKED_UP` and then `DELIVERED`; the owning customer may cancel while the order is `PLACED`. Payment must succeed before acceptance.
 - `POST /api/riders/{id}/location` — rider ping `{ "lat": 40.7, "lng": -74.0 }`.
-- `GET /api/riders/{id}/offers` and `POST /api/riders/{id}/offers/{offerId}/accept` — rider offer queue and atomic acceptance.
-- `GET /api/orders/{id}` — order details; only related actors/admin.
+- `GET /api/riders/offers` and `POST /api/riders/{riderId}/offers/{offerId}/accept` — authenticated rider offer queue and atomic acceptance. A rider can accept only their own offers.
+- `GET /api/orders/{id}` — order details; accessible only to the owning customer, associated restaurant, or assigned rider.
 - `GET /api/orders/{id}/track` — customer SSE stream. Events named `tracking` include order status, latest rider position, and ETA estimate.
-- `POST /api/support/ask` — authenticated customer grounded in their latest order. `GET /api/support/delays` — admin operational classification based on recorded order age, status, assignment, and last update; it reports workflow bottlenecks, not unobserved real-world causes.
-- `POST /api/payments/webhook` — signed payment provider callback.
+- `POST /api/support/ask` — authenticated customer order-tracking and delay assistance based on the requested order's actual status, tracking data, and event timeline. It reports likely workflow bottlenecks, not confirmed real-world causes.
+- `POST /api/webhooks/payment` — signed payment provider callback using the `X-Payment-Signature` header.
 - `POST /api/eval/actors` — evaluation-only fixture creation.
 
-Webhook signature format: `X-Signature: t=<unix>,v1=<hex>` where `v1=HMAC_SHA256(secret, "<t>.<raw request body>")`. Timestamps outside five minutes are rejected; event IDs are unique and replay safe.
+Webhook signature format: send the hexadecimal HMAC-SHA256 of the raw request body in the `X-Payment-Signature` header. The webhook secret is configured through `WEBHOOK_SECRET`. Duplicate event IDs are handled idempotently; reusing an event ID with different payment data is rejected.
 
 Example evaluation fixture:
 
@@ -48,7 +48,7 @@ See `.env.example`. Set `EVAL_ENABLED=true`, `WEBHOOK_SECRET=whsec_aiopen_r2_tes
 
 ## GitHub submission
 
-Create one public repository after the brief unlocks, then push the project root. Keep commits feature-oriented (for example `feat: add order lifecycle`, `feat: add payment webhook`, `feat: add rider dispatch`). From this checkout:
+This project is maintained in the existing GitHub repository. Keep commits feature-oriented and push the completed project from this checkout:
 
 ```bash
 git add README.md Dockerfile docker-compose.yml .env.example pom.xml src
