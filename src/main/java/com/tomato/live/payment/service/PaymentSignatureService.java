@@ -7,10 +7,13 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.HexFormat;
 
 @Service
 public class PaymentSignatureService {
+
+    private static final long TIMESTAMP_TOLERANCE_SECONDS = 300;
 
     private final String webhookSecret;
 
@@ -27,34 +30,75 @@ public class PaymentSignatureService {
         }
 
         try {
-            Mac mac = Mac.getInstance("HmacSHA256");
+            byte[] expectedHash = calculateHmac(payload);
+            byte[] receivedHash = HexFormat.of().parseHex(receivedSignature);
 
-            SecretKeySpec secretKey = new SecretKeySpec(
-                    webhookSecret.getBytes(StandardCharsets.UTF_8),
-                    "HmacSHA256"
-            );
+            return MessageDigest.isEqual(expectedHash, receivedHash);
+        } catch (Exception exception) {
+            return false;
+        }
+    }
 
-            mac.init(secretKey);
+    public boolean isValidTimestampSignature(
+            String payload,
+            String signatureHeader
+    ) {
+        if (payload == null || signatureHeader == null
+                || signatureHeader.isBlank()) {
+            return false;
+        }
 
-            byte[] expectedHash = mac.doFinal(
-                    payload.getBytes(StandardCharsets.UTF_8)
-            );
+        try {
+            String timestampValue = null;
+            String signatureValue = null;
 
-            byte[] receivedHash;
+            for (String part : signatureHeader.split(",")) {
+                String value = part.trim();
 
-            try {
-                receivedHash = HexFormat.of().parseHex(receivedSignature);
-            } catch (IllegalArgumentException exception) {
+                if (value.startsWith("t=")) {
+                    if (timestampValue != null) {
+                        return false;
+                    }
+                    timestampValue = value.substring(2);
+                } else if (value.startsWith("v1=")) {
+                    if (signatureValue != null) {
+                        return false;
+                    }
+                    signatureValue = value.substring(3);
+                }
+            }
+
+            if (timestampValue == null || signatureValue == null
+                    || timestampValue.isBlank() || signatureValue.isBlank()) {
                 return false;
             }
+
+            long timestamp = Long.parseLong(timestampValue);
+            long now = Instant.now().getEpochSecond();
+
+            if (timestamp < now - TIMESTAMP_TOLERANCE_SECONDS
+                    || timestamp > now + TIMESTAMP_TOLERANCE_SECONDS) {
+                return false;
+            }
+
+            byte[] expectedHash = calculateHmac(timestamp + "." + payload);
+            byte[] receivedHash = HexFormat.of().parseHex(signatureValue);
 
             return MessageDigest.isEqual(expectedHash, receivedHash);
 
         } catch (Exception exception) {
-            throw new IllegalStateException(
-                    "Unable to verify payment signature.",
-                    exception
-            );
+            return false;
         }
+    }
+
+    private byte[] calculateHmac(String value) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+
+        mac.init(new SecretKeySpec(
+                webhookSecret.getBytes(StandardCharsets.UTF_8),
+                "HmacSHA256"
+        ));
+
+        return mac.doFinal(value.getBytes(StandardCharsets.UTF_8));
     }
 }

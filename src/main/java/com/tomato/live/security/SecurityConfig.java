@@ -44,7 +44,7 @@ public class SecurityConfig {
                         )
                 )
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/error","/actuator/health","/actuator/health/**","/docs","/docs/**","/swagger-ui/**","/v3/api-docs/**","/api/webhooks/payment").permitAll()
+                        .requestMatchers("/error","/actuator/health","/actuator/health/**","/docs","/docs/**","/swagger-ui/**","/v3/api-docs/**","/api/webhooks/payment","/api/payments/webhook").permitAll()
                         .requestMatchers("/api/eval/**").permitAll()
                         .anyRequest().authenticated()
                 )
