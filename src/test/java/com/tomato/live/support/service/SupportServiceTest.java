@@ -129,6 +129,44 @@ class SupportServiceTest {
         verify(orderTrackingTool, never()).execute(anyString(), anyString());
     }
 
+    @Test
+    void identifiesDeliveredOrderAsHavingNoActiveDelay() {
+        order.setStatus(OrderStatus.DELIVERED);
+
+        when(orderLookupTool.execute("order-123", "customer-123"))
+                .thenReturn(new OrderLookupTool.OrderData(order, List.of()));
+
+        when(orderTrackingTool.execute("order-123", "customer-123"))
+                .thenReturn(tracking("DELIVERED", null, null, null));
+
+        SupportAnswer answer = supportService.answer(
+                "order-123", "customer-123", "Why is my order delayed?"
+        );
+
+        assertEquals("DELAY_QUERY", answer.intent());
+        assertEquals("DELIVERED", answer.status());
+        assertEquals("NO_ACTIVE_DELAY", answer.likelyDelayStage());
+    }
+
+    @Test
+    void identifiesCancelledOrderSeparatelyFromDeliveryDelay() {
+        order.setStatus(OrderStatus.CANCELLED);
+
+        when(orderLookupTool.execute("order-123", "customer-123"))
+                .thenReturn(new OrderLookupTool.OrderData(order, List.of()));
+
+        when(orderTrackingTool.execute("order-123", "customer-123"))
+                .thenReturn(tracking("CANCELLED", null, null, null));
+
+        SupportAnswer answer = supportService.answer(
+                "order-123", "customer-123", "Why is my order delayed?"
+        );
+
+        assertEquals("DELAY_QUERY", answer.intent());
+        assertEquals("CANCELLED", answer.status());
+        assertEquals("ORDER_CANCELLED", answer.likelyDelayStage());
+    }
+
     private TrackingService.TrackingUpdate tracking(
             String status,
             String riderId,
