@@ -119,6 +119,39 @@ public class OrderService {
         return new OrderResult(toResponse(savedOrder), true);
     }
 
+    @Transactional(readOnly = true)
+    public OrderResponse getOrder(String orderId, String actorId) {
+        LiveOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Order not found."
+                ));
+
+        var actor = actorRepository.findById(actorId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Actor not found."
+                ));
+
+        String role = actor.getRole().toUpperCase();
+
+        boolean allowed = switch (role) {
+            case "CUSTOMER" -> actorId.equals(order.getCustomerId());
+            case "RESTAURANT" -> actorId.equals(order.getRestaurantId());
+            case "RIDER" -> actorId.equals(order.getRiderId());
+            default -> false;
+        };
+
+        if (!allowed) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You are not allowed to access this order."
+            );
+        }
+
+        return toResponse(order);
+    }
+
     @Transactional
     public OrderResponse updateOrderStatus(
             String orderId,

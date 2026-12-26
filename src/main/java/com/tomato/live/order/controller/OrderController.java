@@ -57,6 +57,20 @@ public class OrderController {
                 .body(result.order());
     }
 
+    @GetMapping("/{orderId}")
+    public ResponseEntity<OrderResponse> getOrder(
+            @PathVariable String orderId,
+            Authentication authentication
+    ) {
+        if (authentication == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        return ResponseEntity.ok(
+                orderService.getOrder(orderId, authentication.getName())
+        );
+    }
+
     @PostMapping("/{orderId}/status")
     public ResponseEntity<?> updateStatus(
             @PathVariable String orderId,
