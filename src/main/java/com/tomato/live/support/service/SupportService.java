@@ -3,14 +3,12 @@ package com.tomato.live.support.service;
 import com.tomato.live.order.entity.LiveOrder;
 import com.tomato.live.order.entity.OrderEvent;
 import com.tomato.live.order.enums.OrderStatus;
-import com.tomato.live.order.repository.LiveOrderRepository;
-import com.tomato.live.order.repository.OrderEventRepository;
 import com.tomato.live.support.dto.SupportAnswer;
+import com.tomato.live.support.tool.OrderLookupTool;
+import com.tomato.live.support.tool.OrderTrackingTool;
 import com.tomato.live.tracking.service.TrackingService;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Locale;
@@ -18,32 +16,32 @@ import java.util.Locale;
 @Service
 public class SupportService {
 
-    private final LiveOrderRepository orderRepository;
-    private final OrderEventRepository eventRepository;
-    private final TrackingService trackingService;
+    private final OrderLookupTool orderLookupTool;
+    private final OrderTrackingTool orderTrackingTool;
 
     public SupportService(
-            LiveOrderRepository orderRepository,
-            OrderEventRepository eventRepository,
-            TrackingService trackingService
+            OrderLookupTool orderLookupTool,
+            OrderTrackingTool orderTrackingTool
     ) {
-        this.orderRepository = orderRepository;
-        this.eventRepository = eventRepository;
-        this.trackingService = trackingService;
+        this.orderLookupTool = orderLookupTool;
+        this.orderTrackingTool = orderTrackingTool;
     }
 
-    public SupportAnswer answer(String orderId, String customerId, String question) {
+    public SupportAnswer answer(
+            String orderId,
+            String customerId,
+            String question
+    ) {
 
-        LiveOrder order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Order not found"
-                ));
+        // Tool call 1: Retrieve order details and event timeline.
+        OrderLookupTool.OrderData orderData =
+                orderLookupTool.execute(orderId, customerId);
 
-        if (!order.getCustomerId().equals(customerId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN, "You cannot access this order"
-            );
-        }
+        LiveOrder order = orderData.order();
+
+        // Tool call 2: Retrieve rider location and delivery ETA.
+        TrackingService.TrackingUpdate tracking =
+                orderTrackingTool.execute(orderId, customerId);
 
         String normalizedQuestion = question.toLowerCase(Locale.ROOT);
 
@@ -52,11 +50,8 @@ public class SupportService {
                 || normalizedQuestion.contains("delay")
                 || normalizedQuestion.contains("slow");
 
-        TrackingService.TrackingUpdate tracking =
-                trackingService.getTrackingUpdate(orderId, customerId);
-
         List<SupportAnswer.OrderTimelineItem> timeline =
-                eventRepository.findByOrderIdOrderByOccurredAtAsc(orderId)
+                orderData.timeline()
                         .stream()
                         .map(this::toTimelineItem)
                         .toList();
