@@ -10,6 +10,7 @@ import com.tomato.live.order.repository.LiveOrderRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
@@ -38,7 +39,7 @@ public class DispatchService {
         this.offerRepository = offerRepository;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void dispatchNext(String orderId) {
 
         LiveOrder order = orderRepository.findByIdForUpdate(orderId).orElse(null);
@@ -72,32 +73,55 @@ public class DispatchService {
                         "RIDER", now.minusMinutes(2)
                 );
 
-        Actor nextRider = riders.stream()
+        List<Actor> sortedRiders = riders.stream()
                 .filter(rider -> !triedRiders.contains(rider.getId()))
-                .filter(rider -> rider.getCapacity() != null && rider.getCapacity() > 0)
+                .filter(rider -> rider.getLat() != null && rider.getLng() != null)
                 .filter(rider -> distanceInKm(
                         order.getLat(), order.getLng(),
                         rider.getLat(), rider.getLng()
                 ) <= dispatchRadiusKm)
-                .filter(rider -> hasCapacity(rider, now))
-                .min(Comparator.comparingDouble(rider -> distanceInKm(
+                .sorted(Comparator.comparingDouble(rider -> distanceInKm(
                         order.getLat(), order.getLng(),
                         rider.getLat(), rider.getLng()
                 )))
-                .orElse(null);
+                .toList();
 
-        if (nextRider == null) {
+        for (Actor candidate : sortedRiders) {
+
+            // Serialize capacity checks for this rider across different orders.
+            Actor lockedRider = actorRepository.findByIdForUpdate(candidate.getId())
+                    .orElse(null);
+
+            if (lockedRider == null
+                    || !"RIDER".equalsIgnoreCase(lockedRider.getRole())
+                    || lockedRider.getLat() == null
+                    || lockedRider.getLng() == null
+                    || lockedRider.getLastSeen() == null
+                    || !lockedRider.getLastSeen().isAfter(now.minusMinutes(2))
+                    || lockedRider.getCapacity() == null
+                    || lockedRider.getCapacity() <= 0) {
+                continue;
+            }
+
+            double distance = distanceInKm(
+                    order.getLat(), order.getLng(),
+                    lockedRider.getLat(), lockedRider.getLng()
+            );
+
+            if (distance > dispatchRadiusKm || !hasCapacity(lockedRider, now)) {
+                continue;
+            }
+
+            Offer offer = new Offer();
+            offer.setId(UUID.randomUUID().toString());
+            offer.setOrderId(orderId);
+            offer.setRiderId(lockedRider.getId());
+            offer.setState("PENDING");
+            offer.setExpiresAt(now.plusSeconds(30));
+
+            offerRepository.save(offer);
             return;
         }
-
-        Offer offer = new Offer();
-        offer.setId(UUID.randomUUID().toString());
-        offer.setOrderId(orderId);
-        offer.setRiderId(nextRider.getId());
-        offer.setState("PENDING");
-        offer.setExpiresAt(now.plusSeconds(30));
-
-        offerRepository.save(offer);
     }
 
     private boolean hasCapacity(Actor rider, LocalDateTime now) {

@@ -11,6 +11,7 @@ import com.tomato.live.order.repository.LiveOrderRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -45,7 +46,7 @@ public class OfferService {
                 .toList();
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OfferResponse acceptOffer(String riderId, String offerId) {
         validateRider(riderId);
 
@@ -98,7 +99,17 @@ public class OfferService {
             );
         }
 
-        Actor rider = validateRider(riderId);
+        // Use the same rider lock as dispatch before checking capacity.
+        Actor rider = actorRepository.findByIdForUpdate(riderId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED, "Rider not found."
+                ));
+
+        if (!"RIDER".equalsIgnoreCase(rider.getRole())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Only riders can accept offers."
+            );
+        }
 
         long activeOrders = orderRepository.countByRiderIdAndStatusIn(
                 riderId,
