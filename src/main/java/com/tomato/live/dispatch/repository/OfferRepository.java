@@ -22,6 +22,10 @@ public interface OfferRepository extends JpaRepository<Offer, String> {
 
     List<Offer> findByOrderId(String orderId);
 
+    List<Offer> findByStateAndExpiresAtLessThanEqual(
+            String state, LocalDateTime now
+    );
+
     long countByRiderIdAndStateAndExpiresAtAfter(
             String riderId, String state, LocalDateTime now
     );

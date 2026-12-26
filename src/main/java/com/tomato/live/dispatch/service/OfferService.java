@@ -86,8 +86,7 @@ public class OfferService {
         }
 
         if (!offer.getExpiresAt().isAfter(now)) {
-            offer.setState("EXPIRED");
-            offerRepository.save(offer);
+            // The retry scheduler will persist EXPIRED and dispatch the next rider.
             throw new ResponseStatusException(
                     HttpStatus.GONE, "Offer has expired."
             );
