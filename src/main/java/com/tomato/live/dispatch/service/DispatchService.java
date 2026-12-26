@@ -9,10 +9,18 @@ import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.LiveOrderRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.data.geo.Circle;
+import org.springframework.data.geo.Distance;
+import org.springframework.data.geo.GeoResults;
+import org.springframework.data.redis.connection.RedisGeoCommands.GeoLocation;
+import org.springframework.data.geo.Metrics;
+import org.springframework.data.geo.Point;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -25,6 +33,7 @@ public class DispatchService {
     private final ActorRepository actorRepository;
     private final LiveOrderRepository orderRepository;
     private final OfferRepository offerRepository;
+    private final StringRedisTemplate redisTemplate;
 
     @Value("${tomato.dispatch-radius-km:8}")
     private double dispatchRadiusKm;
@@ -32,11 +41,13 @@ public class DispatchService {
     public DispatchService(
             ActorRepository actorRepository,
             LiveOrderRepository orderRepository,
-            OfferRepository offerRepository
+            OfferRepository offerRepository,
+            StringRedisTemplate redisTemplate
     ) {
         this.actorRepository = actorRepository;
         this.orderRepository = orderRepository;
         this.offerRepository = offerRepository;
+        this.redisTemplate = redisTemplate;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -68,10 +79,26 @@ public class DispatchService {
             }
         }
 
-        List<Actor> riders =
-                actorRepository.findByRoleAndLatIsNotNullAndLngIsNotNullAndLastSeenAfter(
-                        "RIDER", now.minusMinutes(2)
+        // Find nearby rider IDs using the Redis GEO index.
+        GeoResults<GeoLocation<String>> nearbyResults =
+                redisTemplate.opsForGeo().radius(
+                        "RIDER:GEO",
+                        new Circle(
+                                new Point(order.getLng(), order.getLat()),
+                                new Distance(dispatchRadiusKm, Metrics.KILOMETERS)
+                        )
                 );
+
+        List<String> nearbyRiderIds = new ArrayList<>();
+
+        if (nearbyResults != null) {
+            nearbyResults.getContent().forEach(result ->
+                    nearbyRiderIds.add(result.getContent().getName())
+            );
+        }
+
+        List<Actor> riders = new ArrayList<>();
+        actorRepository.findAllById(nearbyRiderIds).forEach(riders::add);
 
         List<Actor> sortedRiders = riders.stream()
                 .filter(rider -> !triedRiders.contains(rider.getId()))
@@ -97,7 +124,7 @@ public class DispatchService {
                     || lockedRider.getLat() == null
                     || lockedRider.getLng() == null
                     || lockedRider.getLastSeen() == null
-                    || !lockedRider.getLastSeen().isAfter(now.minusMinutes(2))
+                    || !lockedRider.getLastSeen().isAfter(now.minusSeconds(60))
                     || lockedRider.getCapacity() == null
                     || lockedRider.getCapacity() <= 0) {
                 continue;

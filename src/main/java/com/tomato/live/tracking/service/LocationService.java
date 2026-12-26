@@ -58,6 +58,16 @@ public class LocationService {
                 "updatedAt", now.toString()
         ));
 
-        redisTemplate.expire(redisKey, Duration.ofMinutes(2));
+        redisTemplate.expire(redisKey, Duration.ofSeconds(60));
+
+        // Maintain the Redis GEO index for nearby rider searches.
+        redisTemplate.opsForGeo().add(
+                "RIDER:GEO",
+                new org.springframework.data.geo.Point(
+                        request.lng(),
+                        request.lat()
+                ),
+                riderId
+        );
     }
 }

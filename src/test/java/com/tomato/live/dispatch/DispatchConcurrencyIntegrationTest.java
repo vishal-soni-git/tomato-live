@@ -11,6 +11,8 @@ import com.tomato.live.order.repository.LiveOrderRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.geo.Point;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
@@ -40,6 +42,9 @@ class DispatchConcurrencyIntegrationTest {
     @Autowired
     private DispatchService dispatchService;
 
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
     @Test
     void parallelDispatchMustNotExceedRiderCapacity() throws Exception {
 
@@ -59,6 +64,12 @@ class DispatchConcurrencyIntegrationTest {
             rider.setLastSeen(LocalDateTime.now());
 
             actorRepository.saveAndFlush(rider);
+
+            redisTemplate.opsForGeo().add(
+                    "RIDER:GEO",
+                    new Point(78.0081, 27.1767),
+                    riderId
+            );
 
             saveReadyOrder(firstOrderId);
             saveReadyOrder(secondOrderId);
@@ -108,6 +119,54 @@ class DispatchConcurrencyIntegrationTest {
             orderRepository.deleteById(firstOrderId);
             orderRepository.deleteById(secondOrderId);
             actorRepository.deleteById(riderId);
+            redisTemplate.opsForGeo().remove("RIDER:GEO", riderId);
+        }
+    }
+
+    @Test
+    void staleRiderMustNotReceiveDispatchOffer() {
+
+        String riderId = UUID.randomUUID().toString();
+        String orderId = UUID.randomUUID().toString();
+
+        try {
+            Actor rider = new Actor();
+            rider.setId(riderId);
+            rider.setRole("RIDER");
+            rider.setCapacity(2);
+            rider.setLat(27.1767);
+            rider.setLng(78.0081);
+            rider.setLastSeen(LocalDateTime.now().minusSeconds(90));
+
+            actorRepository.saveAndFlush(rider);
+
+            // Rider remains in GEO, but the database location is stale.
+            redisTemplate.opsForGeo().add(
+                    "RIDER:GEO",
+                    new Point(78.0081, 27.1767),
+                    riderId
+            );
+
+            saveReadyOrder(orderId);
+
+            dispatchService.dispatchNext(orderId);
+
+            List<Offer> offers =
+                    offerRepository.findByRiderIdAndState(riderId, "PENDING");
+
+            assertEquals(
+                    0,
+                    offers.size(),
+                    "A rider with location older than 60 seconds must not receive an offer."
+            );
+
+        } finally {
+            offerRepository.deleteAll(
+                    offerRepository.findByOrderId(orderId)
+            );
+            orderRepository.deleteById(orderId);
+            actorRepository.deleteById(riderId);
+            redisTemplate.opsForGeo().remove("RIDER:GEO", riderId);
         }
     }
 
