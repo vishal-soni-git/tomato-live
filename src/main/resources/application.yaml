@@ -26,7 +26,7 @@ spring:
   jackson:
     default-property-inclusion: non_null
 server:
-  port: 8080
+  port: ${PORT:8080}
 tomato:
   eval-enabled: ${EVAL_ENABLED:false}
   webhook-secret: ${WEBHOOK_SECRET:whsec_aiopen_r2_test}
