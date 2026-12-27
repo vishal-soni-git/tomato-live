@@ -114,6 +114,46 @@ class SupportServiceTest {
     }
 
     @Test
+    void recognizesNaturalLanguageDelayQuestions() {
+        order.setStatus(OrderStatus.READY);
+        order.setRiderId(null);
+
+        when(orderLookupTool.execute("order-123", "customer-123"))
+                .thenReturn(new OrderLookupTool.OrderData(order, List.of()));
+        when(orderTrackingTool.execute("order-123", "customer-123"))
+                .thenReturn(tracking("READY", null, null, null));
+
+        for (String question : List.of(
+                "Why has my order not arrived?",
+                "It is taking too long",
+                "My delivery is still waiting",
+                "Why is my order stuck?"
+        )) {
+            SupportAnswer answer = supportService.answer(
+                    "order-123", "customer-123", question
+            );
+            assertEquals("DELAY_QUERY", answer.intent(), question);
+        }
+
+        verify(orderLookupTool, times(4)).execute("order-123", "customer-123");
+        verify(orderTrackingTool, times(4)).execute("order-123", "customer-123");
+    }
+
+    @Test
+    void treatsOrdinaryWhereIsMyOrderQuestionAsTracking() {
+        when(orderLookupTool.execute("order-123", "customer-123"))
+                .thenReturn(new OrderLookupTool.OrderData(order, List.of()));
+        when(orderTrackingTool.execute("order-123", "customer-123"))
+                .thenReturn(tracking("PLACED", null, null, null));
+
+        SupportAnswer answer = supportService.answer(
+                "order-123", "customer-123", "Where is my order?"
+        );
+
+        assertEquals("ORDER_TRACKING", answer.intent());
+    }
+
+    @Test
     void doesNotCallTrackingToolWhenOrderLookupRejectsCustomer() {
         when(orderLookupTool.execute("order-123", "other-customer"))
                 .thenThrow(new ResponseStatusException(

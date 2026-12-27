@@ -45,10 +45,7 @@ public class SupportService {
 
         String normalizedQuestion = question.toLowerCase(Locale.ROOT);
 
-        boolean asksAboutDelay =
-                normalizedQuestion.contains("late")
-                || normalizedQuestion.contains("delay")
-                || normalizedQuestion.contains("slow");
+        boolean asksAboutDelay = isDelayQuestion(normalizedQuestion);
 
         List<SupportAnswer.OrderTimelineItem> timeline =
                 orderData.timeline()
@@ -81,6 +78,26 @@ public class SupportService {
                 timeline,
                 clarification
         );
+    }
+
+    private boolean isDelayQuestion(String question) {
+        return List.of(
+                "late",
+                "delay",
+                "delayed",
+                "slow",
+                "taking long",
+                "taking too long",
+                "not arrived",
+                "not delivered",
+                "still waiting",
+                "stuck",
+                "overdue",
+                "hasn't arrived",
+                "hasnt arrived",
+                "hasn't been delivered",
+                "hasnt been delivered"
+        ).stream().anyMatch(question::contains);
     }
 
     private SupportAnswer.OrderTimelineItem toTimelineItem(OrderEvent event) {
