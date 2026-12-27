@@ -11,7 +11,7 @@ public class DispatchConfig {
     @Bean
     public NewTopic orderReadyTopic() {
         return TopicBuilder.name("order-ready")
-                .partitions(3)
+                .partitions(2)
                 .replicas(1)
                 .build();
     }
