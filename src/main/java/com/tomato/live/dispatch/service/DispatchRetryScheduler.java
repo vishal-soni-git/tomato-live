@@ -18,8 +18,7 @@ import java.util.Set;
 @Component
 public class DispatchRetryScheduler {
 
-    private static final Logger log =
-            LoggerFactory.getLogger(DispatchRetryScheduler.class);
+    private static final Logger log = LoggerFactory.getLogger(DispatchRetryScheduler.class);
 
     private final OfferRepository offerRepository;
     private final LiveOrderRepository orderRepository;
@@ -37,31 +36,47 @@ public class DispatchRetryScheduler {
 
     @Scheduled(fixedDelay = 2000)
     public void retryDispatch() {
+        try {
+            LocalDateTime now = LocalDateTime.now();
 
-        LocalDateTime now = LocalDateTime.now();
+            log.debug("Dispatch retry started");
 
-        List<Offer> expiredOffers =
-                offerRepository.findByStateAndExpiresAtLessThanEqual("PENDING", now);
+            List<Offer> expiredOffers =
+                    offerRepository.findByStateAndExpiresAtLessThanEqual("PENDING", now);
 
-        Set<String> orderIds = new HashSet<>();
+            Set<String> orderIds = new HashSet<>();
 
-        for (Offer offer : expiredOffers) {
-            orderIds.add(offer.getOrderId());
-        }
-
-        List<LiveOrder> readyOrders =
-                orderRepository.findByStatusAndRiderIdIsNull(OrderStatus.READY);
-
-        for (LiveOrder order : readyOrders) {
-            orderIds.add(order.getId());
-        }
-
-        for (String orderId : orderIds) {
-            try {
-                dispatchService.dispatchNext(orderId);
-            } catch (Exception exception) {
-                log.error("Dispatch retry failed for order {}", orderId, exception);
+            for (Offer offer : expiredOffers) {
+                orderIds.add(offer.getOrderId());
             }
+
+            List<LiveOrder> readyOrders =
+                    orderRepository.findByStatusAndRiderIdIsNull(OrderStatus.READY);
+
+            for (LiveOrder order : readyOrders) {
+                orderIds.add(order.getId());
+            }
+
+            for (String orderId : orderIds) {
+                try {
+                    log.info("Dispatch retry processing order {}", orderId);
+                    dispatchService.dispatchNext(orderId);
+                } catch (Exception exception) {
+                    log.error(
+                            "Dispatch retry failed for order {}. Error: {}",
+                            orderId,
+                            exception.getMessage(),
+                            exception
+                    );
+                }
+            }
+
+        } catch (Exception exception) {
+            log.error(
+                    "Dispatch scheduler failed before processing orders. Error: {}",
+                    exception.getMessage(),
+                    exception
+            );
         }
     }
 }
