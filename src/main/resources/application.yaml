@@ -45,3 +45,6 @@ tomato:
 springdoc:
   swagger-ui:
     path: /docs
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
